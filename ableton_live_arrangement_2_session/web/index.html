@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Ableton Live Arrangement 2 Session</title>
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <div class="app">
+      <header class="topbar">
+        <div class="brand">
+          <div class="logo" aria-hidden="true">
+            <span></span><span></span><span></span>
+            <span></span><span></span><span></span>
+            <span></span><span></span><span></span>
+          </div>
+          <div class="brand-text">
+            <h1>Ableton Live Arrangement 2 Session</h1>
+          </div>
+        </div>
+      </header>
+
+      <div id="bridge-warning" class="banner error hidden" role="alert">
+        <strong>The app interface is not connected.</strong>
+        Please launch the app via <code>run.command</code> (macOS) or <code>run.bat</code> (Windows)
+        and do not open it directly in the browser.
+      </div>
+
+      <main class="layout">
+        <div class="main-column">
+          <section class="card sources-card" aria-labelledby="source-title">
+            <div class="card-head">
+              <div class="card-head-text">
+                <h2 id="source-title">Arrangement Set</h2>
+                <p>
+                  Choose the Live set whose locators and multitrack arrangement should become
+                  Session View scenes.
+                </p>
+              </div>
+            </div>
+
+            <div id="recent-row" class="recent-row"></div>
+            <div id="set-slot"></div>
+
+            <button id="choose-set" class="btn add-btn" type="button">
+              <span class="plus-icon" aria-hidden="true">+</span>
+              Choose an Ableton Live set
+            </button>
+          </section>
+
+          <section id="preview-card" class="card hidden" aria-labelledby="preview-title" aria-live="polite">
+            <div class="card-head">
+              <div class="card-head-text">
+                <h2 id="preview-title">Session Preview</h2>
+                <p id="preview-sub"></p>
+              </div>
+            </div>
+            <div id="preview-stats" class="stat-grid"></div>
+            <div id="scene-table-wrap"></div>
+            <div id="track-table-wrap"></div>
+            <div id="preview-warnings" class="warning-list hidden"></div>
+          </section>
+
+          <section id="result-card" class="card result-card hidden" aria-live="polite"></section>
+        </div>
+
+        <aside class="side-column">
+          <section class="card action-card" aria-labelledby="action-title">
+            <div class="action-head">
+              <h2 id="action-title">Backing Track Prep</h2>
+              <span id="scene-count" class="count-pill">0 scenes</span>
+            </div>
+
+            <div class="summary-box">
+              <div class="summary-row">
+                <span>Scenes from locators</span>
+                <strong id="sum-scenes">0</strong>
+              </div>
+              <div class="summary-row">
+                <span>Clips copied to Session</span>
+                <strong id="sum-clips">0</strong>
+              </div>
+              <div class="summary-row">
+                <span>Audio tracks warped</span>
+                <strong id="sum-warped">0</strong>
+              </div>
+              <div class="summary-row total">
+                <span>Tracks in set</span>
+                <strong id="sum-tracks">–</strong>
+              </div>
+            </div>
+
+            <label class="next-toggle" for="add-next">
+              <input id="add-next" type="checkbox" checked />
+              <span class="next-toggle-text">
+                <strong>Add NEXT track</strong>
+                <small>Blue MIDI track with one empty clip per scene</small>
+              </span>
+            </label>
+
+            <div class="action-buttons">
+              <button id="prepare-btn" class="btn primary" type="button" disabled>
+                <span class="btn-label">Build Session View</span>
+              </button>
+            </div>
+
+            <div id="action-error" class="inline-error hidden" role="alert"></div>
+
+            <div class="hint">
+              <p>
+                Close the set in Ableton Live before applying. The original is automatically
+                backed up in the <code>Backup</code> folder next to the set. Existing Session
+                View scenes and clips are replaced.
+              </p>
+            </div>
+          </section>
+        </aside>
+      </main>
+    </div>
+
+    <div id="toast-stack" class="toast-stack" aria-live="assertive"></div>
+
+    <script src="app.js"></script>
+  </body>
+</html>
