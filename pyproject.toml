@@ -24,7 +24,7 @@ ableton-live-arrangement-2-session = "ableton_live_arrangement_2_session.cli:mai
 include = ["ableton_live_arrangement_2_session*"]
 
 [tool.setuptools.package-data]
-ableton_live_arrangement_2_session = ["web/*"]
+ableton_live_arrangement_2_session = ["web/*", "web/assets/fonts/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

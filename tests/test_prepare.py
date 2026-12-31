@@ -186,7 +186,7 @@ def test_next_track_is_created_with_empty_blue_midi_clips(tmp_path):
     next_track = _find_track(root, "NEXT")
     assert next_track is not None
     assert next_track.tag == "MidiTrack"
-    assert next_track.find("Color").get("Value") == "9"
+    assert next_track.find("Color").get("Value") == "65"
     slots = next_track.findall("DeviceChain/MainSequencer/ClipSlotList/ClipSlot")
     assert len(slots) == 3
     for slot in slots:
@@ -195,7 +195,7 @@ def test_next_track_is_created_with_empty_blue_midi_clips(tmp_path):
         assert clip.find("CurrentStart").get("Value") == "0"
         assert clip.find("CurrentEnd").get("Value") == "16"
         assert clip.find("Loop/LoopOn").get("Value") == "false"
-        assert clip.find("Color").get("Value") == "9"
+        assert clip.find("Color").get("Value") == "65"
         assert not clip.findall("Notes/KeyTracks/KeyTrack")
         sig = clip.find("TimeSignature/TimeSignatures/RemoteableTimeSignature")
         assert sig.find("Numerator").get("Value") == "4"

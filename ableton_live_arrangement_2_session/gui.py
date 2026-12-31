@@ -103,9 +103,16 @@ class Api:
     def load_set(self, path: str) -> dict:
         return self._preview(Path(str(path)).expanduser())
 
-    def prepare(self, path: str, add_next: bool = True) -> dict:
+    def prepare(self, path: str, add_next: bool = True, warp_overrides=None,
+                ignore_tempo: bool = False) -> dict:
         try:
-            report = prepare_set(str(path), apply=True, add_next=bool(add_next))
+            report = prepare_set(
+                str(path),
+                apply=True,
+                add_next=bool(add_next),
+                warp_overrides=dict(warp_overrides or {}),
+                ignore_tempo=bool(ignore_tempo),
+            )
             return {"ok": True, "report": report}
         except AlsError as exc:
             return {"ok": False, "error": str(exc)}
@@ -119,6 +126,15 @@ class Api:
         recents = [item for item in _load_recents() if item.get("path") != str(path)]
         _save_recents(recents)
         return {"ok": True, "recents": recents}
+
+    def open_url(self, url: str) -> dict:
+        try:
+            import webbrowser
+
+            webbrowser.open(str(url))
+            return {"ok": True}
+        except Exception as exc:  # pragma: no cover
+            return {"ok": False, "error": str(exc)}
 
     def open_path(self, path: str) -> dict:
         target = Path(str(path)).expanduser()

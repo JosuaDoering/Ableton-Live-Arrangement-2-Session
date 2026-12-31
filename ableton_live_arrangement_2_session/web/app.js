@@ -7,11 +7,14 @@
     report: null,
     busy: false,
     addNext: true,
+    warpOverrides: {},
     error: null,
   };
 
   const $ = (id) => document.getElementById(id);
   const numberFmt = new Intl.NumberFormat("en-US");
+  const FOLDER_ICON =
+    '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 7.2A1.7 1.7 0 0 1 5.2 5.5h4.3l1.8 2h7.5a1.7 1.7 0 0 1 1.7 1.7v7.6a1.7 1.7 0 0 1-1.7 1.7H5.2a1.7 1.7 0 0 1-1.7-1.7V7.2Z"/><path d="M3.8 9.8h16.4"/></svg>';
 
   function apiAvailable() {
     return !!(window.pywebview && window.pywebview.api);
@@ -60,7 +63,7 @@
           ${recents
             .map(
               (item) =>
-                `<button type="button" class="recent-option" data-recent-path="${esc(item.path)}">${esc(item.name || item.path)}</button>`
+                `<div class="recent-item"><button type="button" class="recent-option" data-recent-path="${esc(item.path)}">${esc(item.name || item.path)}</button><button type="button" class="recent-remove" data-recent-remove="${esc(item.path)}" title="Remove from recent" aria-label="Remove from recent">×</button></div>`
             )
             .join("")}
         </div>
@@ -69,6 +72,7 @@
 
   function renderSetSlot() {
     const slot = $("set-slot");
+    $("choose-set").classList.toggle("hidden", !!state.preview);
     if (!state.preview) {
       slot.innerHTML = `<div class="slot empty"><div class="slot-body">
         <div class="empty-label">No set selected</div>
@@ -76,18 +80,21 @@
       return;
     }
     const p = state.preview;
+    const disabled = state.busy ? "disabled" : "";
     slot.innerHTML = `<div class="slot filled">
-      <div class="slot-main">
-        <div class="slot-body">
-          <div class="slot-title-row">
-            <span class="file-name">${esc(p.name)}</span>
-          </div>
-          <div class="slot-meta">
-            <span class="meta-item">${esc(p.project.live_version)}</span>
-            <span class="meta-item">${esc(p.project.time_signature)}</span>
-            <span class="meta-item">${p.project.bpm ? `${fmt(p.project.bpm)} BPM` : "BPM unknown"}</span>
-            <span class="meta-item">${fmt(p.project.locator_count)} ${plural(p.project.locator_count, "locator", "locators")}</span>
-          </div>
+      <div class="slot-title-row">
+        <span class="file-name" title="${esc(state.path || "")}">${esc(p.name)}</span>
+      </div>
+      <div class="slot-body">
+        <div class="slot-meta">
+          <span class="meta-item meta-version">${esc(p.project.live_version)}</span>
+          <span class="meta-item">${esc(p.project.time_signature)}</span>
+          <span class="meta-item">${p.project.bpm ? `${fmt(p.project.bpm)} BPM` : "BPM unknown"}</span>
+          <span class="meta-item">${fmt(p.project.locator_count)} ${plural(p.project.locator_count, "locator", "locators")}</span>
+        </div>
+        <div class="slot-actions">
+          <button class="btn small ghost" type="button" data-set-action="choose" title="Choose a different set" ${disabled}>${state.busy ? '<span class="spinner"></span>' : "Change set…"}</button>
+          <button class="icon-btn folder" type="button" data-set-action="reveal" title="Reveal in Finder" aria-label="Reveal set in Finder" ${disabled}>${FOLDER_ICON}</button>
         </div>
       </div>
     </div>`;
@@ -100,6 +107,7 @@
       return;
     }
     const p = state.preview;
+    const locked = state.busy || (state.report && state.report.written);
     card.classList.remove("hidden");
     $("preview-sub").textContent =
       `Project ${p.project.time_signature} · ${fmt(p.scenes.length)} scenes · ` +
@@ -121,31 +129,46 @@
         </tr>`
       )
       .join("");
-    $("scene-table-wrap").innerHTML = `<div class="prep-section">
-      <h3>Scenes <span>named from locators, white, project time signature</span></h3>
+    $("scene-table-wrap").innerHTML = `<details class="prep-section prep-collapsible">
+      <summary><span class="prep-title">Scenes</span> <span class="prep-hint">named from locators, white, project time signature</span></summary>
       <div class="table-scroll"><table class="prep-table">
         <thead><tr><th>#</th><th>Scene name</th><th>Beats</th><th>Clips</th></tr></thead>
         <tbody>${rows}</tbody>
       </table></div>
-    </div>`;
+    </details>`;
 
+    const WARP_OPTIONS = ["Beats", "Complex", "Complex Pro", "not warped"];
     const trackRows = p.tracks
-      .map(
-        (track) => `<tr>
-          <td><span class="track-type">${track.kind === "AudioTrack" ? "Audio" : "MIDI"}</span></td>
+      .map((track) => {
+        const isAudio = track.kind === "AudioTrack";
+        const current = state.warpOverrides[track.name] ?? track.warp_mode;
+        const warpCell = isAudio
+          ? `<div class="warp-dropdown recent-dropdown" data-track-name="${esc(track.name)}">
+              <button type="button" class="recent-trigger warp-trigger" aria-haspopup="listbox" aria-expanded="false" ${locked ? "disabled" : ""}>
+                <span>${esc(current)}</span><span class="recent-arrow" aria-hidden="true"></span>
+              </button>
+              <div class="recent-menu" role="listbox" hidden>
+                ${WARP_OPTIONS.map(
+                  (option) => `<button type="button" class="recent-option" data-warp-option="${esc(option)}">${esc(option)}</button>`
+                ).join("")}
+              </div>
+            </div>`
+          : "";
+        return `<tr>
+          <td><span class="track-type">${isAudio ? "Audio" : "MIDI"}</span></td>
           <td class="track-name">${esc(track.name)}</td>
-          <td><span class="pill pill-warp">${esc(track.warp_mode)}</span></td>
+          <td>${warpCell}</td>
           <td>${fmt(track.clips_copied)}</td>
-        </tr>`
-      )
+        </tr>`;
+      })
       .join("");
-    $("track-table-wrap").innerHTML = `<div class="prep-section">
-      <h3>Tracks &amp; Warp Rules <span>by track name</span></h3>
+    $("track-table-wrap").innerHTML = `<details class="prep-section prep-collapsible">
+      <summary><span class="prep-title">Tracks &amp; Warp Rules</span> <span class="prep-hint">by track name</span></summary>
       <div class="table-scroll"><table class="prep-table">
         <thead><tr><th>Type</th><th>Track</th><th>Warp</th><th>Clips</th></tr></thead>
         <tbody>${trackRows}</tbody>
       </table></div>
-    </div>`;
+    </details>`;
 
     const warnings = $("preview-warnings");
     if (p.warnings && p.warnings.length) {
@@ -161,21 +184,30 @@
 
   function renderAction() {
     const p = state.preview;
+    const applied = !!(state.report && state.report.written);
     $("sum-scenes").textContent = p ? fmt(p.summary.scenes_created) : "0";
     $("sum-clips").textContent = p ? fmt(p.summary.clips_copied) : "0";
     $("sum-warped").textContent = p ? fmt(p.summary.warped_tracks) : "0";
     $("sum-tracks").textContent = p ? fmt(p.summary.tracks) : "–";
-    $("scene-count").textContent = `${p ? fmt(p.scenes.length) : 0} ${plural(p ? p.scenes.length : 0, "scene", "scenes")}`;
-    $("prepare-btn").disabled = !p || state.busy;
-    $("add-next").disabled = state.busy;
+    const tempoBlocked = !!(p && p.tempo_automation && p.tempo_automation.blocked);
+    $("prepare-btn").disabled = !p || state.busy || applied || tempoBlocked;
+    $("add-next").disabled = state.busy || applied;
     $("prepare-btn").querySelector(".btn-label").textContent = state.busy
       ? "Building Session View…"
-      : "Build Session View";
+      : applied
+        ? "✓ Applied"
+        : "Build Session View";
+    $("build-no-tempo").classList.toggle("hidden", !tempoBlocked || applied);
+    $("build-no-tempo").disabled = state.busy;
+    $("choose-another").classList.toggle("hidden", !applied);
+    $("choose-another").disabled = state.busy;
     $("choose-set").disabled = state.busy;
     const error = $("action-error");
-    if (state.error) {
+    const tempoError = tempoBlocked ? p.tempo_automation.error : "";
+    const errorText = state.error || tempoError;
+    if (errorText) {
       error.classList.remove("hidden");
-      error.textContent = state.error;
+      error.textContent = errorText;
     } else {
       error.classList.add("hidden");
       error.textContent = "";
@@ -199,7 +231,6 @@
       </div>
       <button class="icon-btn result-close" type="button" data-result-action="close" title="Close" aria-label="Close">×</button>
     </div>
-    <p class="result-sub">Session View rebuilt from ${fmt(report.project.locator_count)} locators${report.summary.next_track_enabled ? ` · NEXT track with ${fmt(report.summary.next_clips)} empty clips` : ""}. Reopen the set in Ableton Live to review it.</p>
     <div class="stat-grid">
       <div class="stat accent"><strong>${fmt(s.scenes_created)}</strong><span>Scenes</span></div>
       <div class="stat"><strong>${fmt(s.clips_copied)}</strong><span>Clips copied</span></div>
@@ -211,8 +242,9 @@
       <button class="btn small" type="button" data-result-action="reveal" data-path="${esc(report.backup_path)}">Reveal</button>
     </div>` : ""}
     <div class="action-buttons">
-      <button class="btn primary" type="button" data-result-action="open" data-path="${esc(report.path)}">Open set info</button>
-    </div>`;
+      <button class="btn primary" type="button" data-result-action="open-set" data-path="${esc(report.path)}">Open set</button>
+    </div>
+`;
   }
 
   function render() {
@@ -226,6 +258,7 @@
     state.busy = true;
     state.error = null;
     state.report = null;
+    state.warpOverrides = {};
     render();
     try {
       const response = await window.pywebview.api.load_set(path);
@@ -258,6 +291,7 @@
         state.preview = response.preview;
         state.path = response.preview.path;
         state.report = null;
+        state.warpOverrides = {};
         await syncRecents();
       } else if (response && !response.ok) {
         state.error = response.error || "The set could not be read.";
@@ -270,13 +304,18 @@
     }
   }
 
-  async function prepare() {
+  async function prepare(ignoreTempo = false) {
     if (!state.path || state.busy) return;
     state.busy = true;
     state.error = null;
     render();
     try {
-      const response = await window.pywebview.api.prepare(state.path, state.addNext);
+      const response = await window.pywebview.api.prepare(
+        state.path,
+        state.addNext,
+        state.warpOverrides,
+        ignoreTempo
+      );
       if (!response || !response.ok) {
         state.error = response?.error || "The set could not be prepared.";
       } else {
@@ -302,7 +341,55 @@
   }
 
   $("choose-set").addEventListener("click", chooseSet);
-  $("prepare-btn").addEventListener("click", prepare);
+  $("choose-another").addEventListener("click", chooseSet);
+  $("follow-scene-link").addEventListener("click", (event) => {
+    event.preventDefault();
+    event.stopPropagation();
+    if (apiAvailable() && typeof window.pywebview.api.open_url === "function") {
+      window.pywebview.api.open_url("https://maxforlive.com/library/device/18335/follow-scene");
+    }
+  });
+  $("track-table-wrap").addEventListener("click", (event) => {
+    const trigger = event.target.closest(".warp-trigger");
+    if (trigger) {
+      const dropdown = trigger.closest(".recent-dropdown");
+      const menu = dropdown.querySelector(".recent-menu");
+      const willOpen = menu.hidden;
+      document.querySelectorAll(".recent-menu").forEach((m) => {
+        if (m !== menu) m.hidden = true;
+      });
+      document.querySelectorAll(".recent-trigger").forEach((t) => {
+        if (t !== trigger) t.setAttribute("aria-expanded", "false");
+      });
+      menu.hidden = !willOpen;
+      trigger.setAttribute("aria-expanded", String(willOpen));
+      return;
+    }
+    const option = event.target.closest(".recent-option[data-warp-option]");
+    if (option) {
+      const dropdown = option.closest(".recent-dropdown");
+      const trackName = dropdown.dataset.trackName;
+      const value = option.dataset.warpOption;
+      state.warpOverrides[trackName] = value;
+      dropdown.querySelector(".warp-trigger span").textContent = value;
+      const menu = dropdown.querySelector(".recent-menu");
+      menu.hidden = true;
+      dropdown.querySelector(".warp-trigger").setAttribute("aria-expanded", "false");
+    }
+  });
+  $("set-slot").addEventListener("click", async (event) => {
+    const button = event.target.closest("button[data-set-action]");
+    if (!button) return;
+    if (button.dataset.setAction === "choose") {
+      chooseSet();
+    } else if (button.dataset.setAction === "reveal") {
+      if (!state.path || !apiAvailable()) return;
+      const response = await window.pywebview.api.reveal(state.path);
+      if (response && !response.ok) toast(response.error || "The folder could not be opened.", "error");
+    }
+  });
+  $("prepare-btn").addEventListener("click", () => prepare(false));
+  $("build-no-tempo").addEventListener("click", () => prepare(true));
   $("add-next").addEventListener("change", (event) => {
     state.addNext = event.target.checked;
   });
@@ -316,6 +403,21 @@
       document.querySelectorAll(".recent-trigger").forEach((t) => t.setAttribute("aria-expanded", "false"));
       menu.hidden = !willOpen;
       trigger.setAttribute("aria-expanded", String(willOpen));
+      return;
+    }
+    const remove = event.target.closest(".recent-remove");
+    if (remove) {
+      const path = remove.dataset.recentRemove;
+      if (apiAvailable() && typeof window.pywebview.api.remove_recent === "function") {
+        window.pywebview.api.remove_recent(path).then(async () => {
+          await syncRecents();
+          const dropdown = $("recent-row").querySelector(".recent-dropdown");
+          if (dropdown) {
+            dropdown.querySelector(".recent-menu").hidden = false;
+            dropdown.querySelector(".recent-trigger").setAttribute("aria-expanded", "true");
+          }
+        });
+      }
       return;
     }
     const option = event.target.closest(".recent-option");
@@ -340,13 +442,11 @@
       render();
     } else if (action === "reveal") {
       await window.pywebview.api.reveal(button.dataset.path);
-    } else if (action === "open") {
-      const response = await window.pywebview.api.load_set(button.dataset.path);
-      if (response && response.ok) {
-        state.preview = response.preview;
-        state.path = response.preview.path;
+    } else if (action === "open-set") {
+      if (apiAvailable() && typeof window.pywebview.api.open_path === "function") {
+        const response = await window.pywebview.api.open_path(button.dataset.path);
+        if (response && !response.ok) toast(response.error || "The set could not be opened.", "error");
       }
-      render();
     }
   });
 

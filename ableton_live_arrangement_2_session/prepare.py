@@ -44,9 +44,9 @@ WARP_MODES = {
 # Live 12 palette index 13 is pure white (#FFFFFF); Live 10 stores 140+13.
 WHITE_COLOR_V12 = 13
 WHITE_COLOR_V10 = 153
-# Live palette blue (#5480E4); Live 10 shifts scene/track colors by +140.
-BLUE_COLOR_V12 = 9
-BLUE_COLOR_V10 = 149
+# Live 12 palette color 65; Live 10 shifts scene/track colors by +140.
+BLUE_COLOR_V12 = 65
+BLUE_COLOR_V10 = 205
 NEXT_TRACK_NAME = "NEXT"
 
 SOUND_TRACK_TAGS = ("AudioTrack", "MidiTrack")
@@ -69,6 +69,16 @@ def warp_rule_for_track(name: str) -> WarpRule:
     if "vocal" in lower or "vox" in lower:
         return WarpRule("Complex Pro", WARP_COMPLEX_PRO)
     return WarpRule("Complex", WARP_COMPLEX)
+
+
+def warp_rule_from_label(label: str | None) -> WarpRule | None:
+    if not label:
+        return None
+    if label in WARP_MODES:
+        return WarpRule(label, WARP_MODES[label])
+    if label.strip().lower() in ("ltc", "not warped", "ltc (not warped)"):
+        return WarpRule("LTC (not warped)", None)
+    return None
 
 
 def decode_time_signature_id(value: int) -> tuple[int, int]:
@@ -267,17 +277,19 @@ def _destroy_clip_end(clip: ET.Element, start: float, end: float) -> None:
     loop = clip.find("Loop")
     if loop is None:
         loop = ET.SubElement(clip, "Loop")
-    _set_value(loop, "LoopStart", "0")
+    _set_value(loop, "LoopStart", _format_number(start))
     _set_value(loop, "LoopEnd", _format_number(end))
     _set_value(loop, "StartRelative", "0")
     _set_value(loop, "LoopOn", "false")
     _set_value(loop, "OutMarker", _format_number(end))
-    _set_value(loop, "HiddenLoopStart", "0")
+    _set_value(loop, "HiddenLoopStart", _format_number(start))
     _set_value(loop, "HiddenLoopEnd", _format_number(end))
 
 
 def _make_scene(template: ET.Element | None, scene_id: int, lom_id: int, name: str,
-                sig_id: int, bpm: float | None) -> ET.Element:
+                sig_id: int, bpm: float | None,
+                tempo_enabled: bool = False,
+                follow_beats: float | None = None) -> ET.Element:
     if template is not None:
         scene = copy.deepcopy(template)
     else:
@@ -301,12 +313,25 @@ def _make_scene(template: ET.Element | None, scene_id: int, lom_id: int, name: s
     _set_value(scene, "IsTimeSignatureEnabled", "true")
     if bpm is not None:
         _set_value(scene, "Tempo", _format_number(bpm))
-    _set_value(scene, "IsTempoEnabled", "false")
+    _set_value(scene, "IsTempoEnabled", "true" if tempo_enabled else "false")
     follow = scene.find("FollowAction")
+    if follow is None and follow_beats is not None:
+        follow = ET.SubElement(scene, "FollowAction")
     if follow is not None:
-        enabled = follow.find("FollowActionEnabled")
-        if enabled is not None:
-            enabled.set("Value", "false")
+        if follow_beats is not None:
+            _set_value(follow, "FollowTime", _format_number(follow_beats))
+            _set_value(follow, "IsLinked", "false")
+            _set_value(follow, "LoopIterations", "1")
+            _set_value(follow, "FollowActionA", "4")  # 4 = Next
+            _set_value(follow, "FollowActionB", "0")
+            _set_value(follow, "FollowChanceA", "100")
+            _set_value(follow, "FollowChanceB", "0")
+            _set_value(follow, "JumpIndexA", "1")
+            _set_value(follow, "JumpIndexB", "1")
+            _set_value(follow, "FollowActionEnabled", "true")
+            _set_value(follow, "FollowActionChance", "1")
+        else:
+            _set_value(follow, "FollowActionEnabled", "false")
     _set_value(scene, "LomId", str(lom_id))
     wrapper = scene.find("ClipSlotsListWrapper")
     if wrapper is not None:
@@ -333,9 +358,120 @@ def _next_pointee(root: ET.Element) -> int:
     return value
 
 
-def _build_plan(root: ET.Element, source: Path) -> dict:
+def _read_tempo_automation(live: ET.Element) -> dict | None:
+    """Read the master tempo automation envelope.
+
+    Returns ``{"events": [(time, bpm), ...], "gradual": bool, "changes": [...]}``
+    or ``None`` when the set has no tempo automation.
+    """
+    target_id = None
+    for master in ("MasterTrack", "MainTrack"):
+        tempo_param = live.find(f"{master}/DeviceChain/Mixer/Tempo")
+        if tempo_param is None:
+            continue
+        target = tempo_param.find("AutomationTarget")
+        if target is not None:
+            target_id = target.get("Id")
+            break
+    envelopes: list[ET.Element] = []
+    if target_id is not None:
+        for env in live.iter("AutomationEnvelope"):
+            pointee = env.find("EnvelopeTarget/PointeeId")
+            if pointee is not None and pointee.get("Value") == target_id:
+                envelopes.append(env)
+    if not envelopes:
+        return None
+
+    events: list[tuple[float, float]] = []
+    initial: float | None = None
+    for env in envelopes:
+        for event in env.iter():
+            if event.tag not in ("FloatEvent", "AutomationEvent", "EnumEvent"):
+                continue
+            time = _number(event.get("Time"), None)  # type: ignore[arg-type]
+            value = _number(event.get("Value"), None)  # type: ignore[arg-type]
+            if time is None or value is None or value <= 0:
+                continue
+            # Live stores the automation's base value at the negative sentinel time.
+            if time < 0:
+                initial = value
+                continue
+            events.append((time, value))
+    if not events:
+        return None
+    events.sort(key=lambda item: item[0])
+
+    raw_groups: list[tuple[float, list[float]]] = []
+    for time, value in events:
+        if raw_groups and abs(raw_groups[-1][0] - time) <= 1e-4:
+            raw_groups[-1][1].append(value)
+        else:
+            raw_groups.append((time, [value]))
+
+    gradual = False
+    for (t1, v1s), (t2, v2s) in zip(raw_groups, raw_groups[1:]):
+        if t2 - t1 > 1e-4 and abs(v2s[0] - v1s[-1]) > 1e-6:
+            gradual = True
+            break
+
+    grouped = [(time, values[-1]) for time, values in raw_groups]
+    changes: list[dict] = []
+    previous = None
+    for time, value in grouped:
+        if previous is None or abs(value - previous) > 1e-6:
+            changes.append({"time": time, "bpm": value})
+        previous = value
+    return {
+        "events": grouped,
+        "gradual": gradual,
+        "changes": changes,
+        "initial": initial,
+    }
+
+
+def _tempo_at(events: list[tuple[float, float]], time: float, default: float | None) -> float | None:
+    value = default
+    for event_time, event_bpm in events:
+        if event_time <= time + 1e-4:
+            value = event_bpm
+        else:
+            break
+    return value
+
+
+def _build_plan(root: ET.Element, source: Path,
+                warp_overrides: dict[str, str] | None = None,
+                ignore_tempo: bool = False) -> dict:
     live = live_set(root)
     locators = _read_locators(live)
+    bpm = _project_bpm(live)
+    tempo_automation = _read_tempo_automation(live)
+    tempo_issue = None
+    tempo_active = False
+    if tempo_automation and not ignore_tempo:
+        if tempo_automation["gradual"]:
+            tempo_issue = (
+                "This set has gradual tempo automation (a tempo ramp over time). "
+                "It cannot be converted into Session View scene tempos."
+            )
+        else:
+            tempo_active = True
+            base_bpm = tempo_automation.get("initial") or bpm
+            previous_bpm = base_bpm
+            changes: list[dict] = []
+            for change in tempo_automation["changes"]:
+                if previous_bpm is not None and abs(change["bpm"] - previous_bpm) <= 1e-6:
+                    continue
+                changes.append(change)
+                previous_bpm = change["bpm"]
+            tempo_automation["changes"] = changes
+            for change in changes:
+                time = change["time"]
+                if any(abs(loc["time"] - time) <= 1e-4 for loc in locators):
+                    continue
+                locators.append({"name": "Tempo Change", "time": time})
+            locators.sort(key=lambda item: item["time"])
+
     if not locators:
         raise AlsError(
             f"'{source.name}' has no arrangement locators. Add locators to the Arrangement "
@@ -361,7 +497,6 @@ def _build_plan(root: ET.Element, source: Path) -> dict:
 
     sig_id, numerator, denominator = _project_time_signature(live)
     beats_per_bar = numerator * 4.0 / denominator
-    bpm = _project_bpm(live)
 
     scene_rows: list[dict] = []
     for index, locator in enumerate(locators):
@@ -371,6 +506,13 @@ def _build_plan(root: ET.Element, source: Path) -> dict:
         bars_value = round(raw_bars, 2)
         bars_text = _format_number(bars_value)
         name = f"{locator['name']} ({bars_text})"
+        scene_tempo = tempo_automation.get("initial", bpm) if (tempo_active and tempo_automation) else bpm
+        if tempo_active and tempo_automation:
+            scene_tempo = _tempo_at(
+                tempo_automation["events"],
+                start,
+                tempo_automation.get("initial") or bpm,
+            )
         scene_rows.append(
             {
                 "index": index,
@@ -380,6 +522,8 @@ def _build_plan(root: ET.Element, source: Path) -> dict:
                 "end_beat": end,
                 "bars": bars_value,
                 "beats": end - start,
+                "tempo": scene_tempo,
+                "tempo_enabled": bool(tempo_active),
                 "clips": [],
             }
         )
@@ -390,6 +534,10 @@ def _build_plan(root: ET.Element, source: Path) -> dict:
         if name.strip().upper() == NEXT_TRACK_NAME:
             continue
         rule = warp_rule_for_track(name)
+        if track.tag == "AudioTrack" and warp_overrides:
+            override = warp_rule_from_label(warp_overrides.get(name))
+            if override is not None:
+                rule = override
         track_row = {
             "id": int(track.get("Id", "0") or 0),
             "name": name,
@@ -430,17 +578,25 @@ def _build_plan(root: ET.Element, source: Path) -> dict:
         "bpm": bpm,
         "scenes": scene_rows,
         "clip_plans": clip_plans,
+        "tempo_automation": {
+            "blocked": bool(tempo_issue),
+            "error": tempo_issue,
+            "active": bool(tempo_active),
+            "changes": tempo_automation["changes"] if (tempo_automation and tempo_active) else [],
+        },
     }
 
 
 def prepare_set(path: str, apply: bool = False, backup: bool = True,
-                add_next: bool = True) -> dict:
+                add_next: bool = True,
+                warp_overrides: dict[str, str] | None = None,
+                ignore_tempo: bool = False) -> dict:
     """Analyse a set and (when ``apply``) rewrite its Session View."""
     source = Path(path).expanduser()
     root, version = load_als(source)
     live = live_set(root)
     original_scene_count = len(scene_elements(live))
-    plan = _build_plan(root, source)
+    plan = _build_plan(root, source, warp_overrides, ignore_tempo)
     scenes = plan["scenes"]
     clip_plans = plan["clip_plans"]
 
@@ -523,10 +679,15 @@ def prepare_set(path: str, apply: bool = False, backup: bool = True,
             "next_clips": len(scenes) if add_next else 0,
         },
         "warnings": warnings,
+        "tempo_automation": plan["tempo_automation"],
     }
 
     if not apply:
         return report
+
+    tempo_info = plan["tempo_automation"]
+    if tempo_info["blocked"]:
+        raise AlsError(tempo_info["error"])
 
     # --- build the new Session View -------------------------------------
     allocator_next = max_any_numeric_id(root) + 1
@@ -557,7 +718,9 @@ def prepare_set(path: str, apply: bool = False, backup: bool = True,
             lom_id,
             scene_row["name"],
             plan["sig_id"],
-            plan["bpm"],
+            scene_row.get("tempo", plan["bpm"]),
+            scene_row.get("tempo_enabled", False),
+            scene_row["beats"],
         )
         scenes_el.append(scene_el)
         new_scene_ids.append(scene_id)
@@ -928,7 +1091,7 @@ def _fill_next_track(track: ET.Element, scenes: list[dict], scene_ids: list[int]
         clip = _make_next_midi_clip(
             template,
             allocate_id(),
-            scene["name"],
+            _format_number(scene["bars"]),
             scene["beats"],
             numerator,
             denominator,

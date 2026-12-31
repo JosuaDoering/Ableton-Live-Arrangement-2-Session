@@ -62,14 +62,12 @@
             <div id="preview-warnings" class="warning-list hidden"></div>
           </section>
 
-          <section id="result-card" class="card result-card hidden" aria-live="polite"></section>
         </div>
 
         <aside class="side-column">
           <section class="card action-card" aria-labelledby="action-title">
             <div class="action-head">
               <h2 id="action-title">Backing Track Prep</h2>
-              <span id="scene-count" class="count-pill">0 scenes</span>
             </div>
 
             <div class="summary-box">
@@ -95,13 +93,19 @@
               <input id="add-next" type="checkbox" checked />
               <span class="next-toggle-text">
                 <strong>Add NEXT track</strong>
-                <small>Blue MIDI track with one empty clip per scene</small>
+                <small>MIDI track with clips that works with M4L device 'Follow Scene'<button id="follow-scene-link" class="link-btn" type="button" title="Open Follow Scene on maxforlive.com" aria-label="Open Follow Scene on maxforlive.com">↗</button></small>
               </span>
             </label>
 
             <div class="action-buttons">
               <button id="prepare-btn" class="btn primary" type="button" disabled>
                 <span class="btn-label">Build Session View</span>
+              </button>
+              <button id="build-no-tempo" class="btn ghost hidden" type="button">
+                Build without tempo
+              </button>
+              <button id="choose-another" class="btn ghost hidden" type="button">
+                Choose another set
               </button>
             </div>
 
@@ -115,6 +119,8 @@
               </p>
             </div>
           </section>
+
+          <section id="result-card" class="card result-card hidden" aria-live="polite"></section>
         </aside>
       </main>
     </div>
