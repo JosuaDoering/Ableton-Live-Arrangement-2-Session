@@ -3,4 +3,4 @@
 from .prepare import prepare_set
 
 __all__ = ["prepare_set"]
-__version__ = "1.0.0"
+__version__ = "1.0.1"
