@@ -529,9 +529,16 @@ def _build_plan(root: ET.Element, source: Path,
         )
 
     clip_plans: list[dict] = []
+    ignored_tracks: list[ET.Element] = []
     for track in tracks:
         name = track_name(track) or "Unnamed"
         if name.strip().upper() == NEXT_TRACK_NAME:
+            continue
+        # Empty arrangement tracks are ignored for clip copying and reporting.
+        # Their Session slots are still resized to the new scene count below so
+        # the saved set stays structurally valid.
+        if not clip_map[id(track)]:
+            ignored_tracks.append(track)
             continue
         rule = warp_rule_for_track(name)
         if track.tag == "AudioTrack" and warp_overrides:
@@ -578,6 +585,7 @@ def _build_plan(root: ET.Element, source: Path,
         "bpm": bpm,
         "scenes": scene_rows,
         "clip_plans": clip_plans,
+        "ignored_tracks": ignored_tracks,
         "tempo_automation": {
             "blocked": bool(tempo_issue),
             "error": tempo_issue,
@@ -780,6 +788,19 @@ def prepare_set(path: str, apply: bool = False, backup: bool = True,
                 container.append(_filled_slot(slot_template, scene_id, clip))
             else:
                 container.append(_empty_slot(slot_template, scene_id))
+
+    # Empty arrangement tracks keep empty Session slots matching the new scenes.
+    for track in plan["ignored_tracks"]:
+        if track.tag not in SESSION_TRACK_TAGS:
+            continue
+        container = clip_slot_list(track)
+        if container is None:
+            continue
+        existing_slots = container.findall("ClipSlot")
+        slot_template = existing_slots[0] if existing_slots else None
+        _clear_children(container)
+        for scene_id in new_scene_ids:
+            container.append(_empty_slot(slot_template, scene_id))
 
     if add_next:
         next_track = _find_next_track(live)

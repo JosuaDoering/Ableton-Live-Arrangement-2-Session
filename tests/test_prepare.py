@@ -233,3 +233,32 @@ def test_disabling_next_after_creation_keeps_the_set_valid(tmp_path):
     assert len(slots) == 3
     for slot in slots:
         assert slot.find("ClipSlot/Value/MidiClip") is None
+
+
+def test_empty_tracks_are_ignored_but_session_stays_valid(tmp_path):
+    builder = GigSetBuilder()
+    builder.add_scene("Old")
+    builder.add_audio_track("Empty Audio")
+    builder.add_midi_track("Empty MIDI")
+    builder.add_audio_track("Backing")
+    root = builder.build()
+    _add_locator(root, "Intro", 0)
+    _add_locator(root, "Verse", 16)
+    _add_arrangement_clip(root, 2, "audio", 0, 32, "Backing")
+    path = _write(root, tmp_path / "empty-tracks.als")
+
+    report = prepare_set(str(path), apply=True, add_next=False)
+    assert [s["name"] for s in report["scenes"]] == ["Intro (4)", "Verse (4)"]
+    assert report["summary"]["clips_copied"] == 2
+    assert [t["name"] for t in report["tracks"]] == ["Backing"]
+    assert not any("Empty" in w for w in report["warnings"])
+
+    root2, _ = load_als(path)
+    for name in ("Empty Audio", "Empty MIDI"):
+        track = _find_track(root2, name)
+        assert track is not None
+        slots = track.findall("DeviceChain/MainSequencer/ClipSlotList/ClipSlot")
+        assert len(slots) == 2
+        for slot in slots:
+            assert slot.find("ClipSlot/Value/AudioClip") is None
+            assert slot.find("ClipSlot/Value/MidiClip") is None
